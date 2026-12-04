@@ -61,11 +61,16 @@ final class Scope
     /** The locale a new scope starts with: intl.default_locale as configured at startup, else ICU's default. */
     private static ?string $startLocale = null;
 
+    /** The date.timezone ini value the request started with: a new scope's, whatever the root has set since. */
+    private static ?string $startTzIni = null;
+
     /**
      * A new scope starts empty: the six superglobal arrays are empty, there is no $_SESSION, and the
      * default timezone and (with ext/intl) locale come from ini (date.timezone, falling back to PHP's
      * default "UTC"; intl.default_locale as configured at startup, else ICU's default), not from the
-     * creator. A record is [_GET, _POST, _COOKIE, _FILES, _REQUEST, _SERVER, timezone, locale, _SESSION|null].
+     * creator. The date.timezone ini value follows the scope too, so ini_set() in one scope does not
+     * reach another. A record is [_GET, _POST, _COOKIE, _FILES, _REQUEST, _SERVER, timezone, locale,
+     * _SESSION|null, date.timezone ini].
      */
     public function __construct()
     {
@@ -85,7 +90,15 @@ final class Scope
                 \ini_set('intl.default_locale', $live);
             }
         }
-        self::$globals[$this] = [[], [], [], [], [], [], (string) \ini_get('date.timezone') ?: 'UTC', self::$startLocale, null];
+        if (self::$startTzIni === null) {
+            $live = (string) \ini_get('date.timezone');
+            \ini_restore('date.timezone');
+            self::$startTzIni = (string) \ini_get('date.timezone');
+            if ($live !== self::$startTzIni) {
+                \ini_set('date.timezone', $live);
+            }
+        }
+        self::$globals[$this] = [[], [], [], [], [], [], self::$startTzIni ?: 'UTC', self::$startLocale, null, self::$startTzIni];
     }
 
     /**
@@ -107,7 +120,8 @@ final class Scope
         // ext/session's state cannot be swapped from userland; $_SESSION is swapped only while no session is active.
         self::$sessions ??= \function_exists('session_status');
         $none = self::$sessions && \session_status() === \PHP_SESSION_NONE;
-        $rec = [$_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST, $_SERVER, $tz, $loc, $none ? ($_SESSION ?? null) : null];
+        $tzIni = (string) \ini_get('date.timezone');
+        $rec = [$_GET, $_POST, $_COOKIE, $_FILES, $_REQUEST, $_SERVER, $tz, $loc, $none ? ($_SESSION ?? null) : null, $tzIni];
         if ($old === self::$root) {
             self::$rootGlobals = $rec;
         } else {
@@ -120,6 +134,13 @@ final class Scope
                 unset($_SESSION);
             } else {
                 $_SESSION = $rec[8];
+            }
+        }
+        if ($rec[9] !== $tzIni) {
+            if ($rec[9] === self::$startTzIni) {
+                \ini_restore('date.timezone');
+            } else {
+                \ini_set('date.timezone', $rec[9]);
             }
         }
         if ($rec[6] !== $tz) {

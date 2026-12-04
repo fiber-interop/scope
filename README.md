@@ -66,9 +66,11 @@ Under the native extension `activate()` exists and does nothing: per-scope super
 
 ## Per-scope default timezone and locale (polyfill)
 
-Secondary vote B: `date_default_timezone_get()/set()` and, when ext/intl is loaded, `Locale::getDefault()/setDefault()` follow the scope. The root has today's values, a new scope starts from ini (`date.timezone`, falling back to `UTC`; `intl.default_locale` as configured at startup, else ICU's default; `Locale::setDefault()` writes that ini entry, so the polyfill reads the startup value with `ini_restore()` once) rather than its creator's, and a change inside a scope affects only that scope.
+Secondary vote B: `date_default_timezone_get()/set()` and, when ext/intl is loaded, `Locale::getDefault()/setDefault()` follow the scope. The root has today's values, a new scope starts from ini (`date.timezone`, falling back to `UTC`; `intl.default_locale` as configured at startup, else ICU's default; `Locale::setDefault()` writes that ini entry, so the polyfill reads the startup value with `ini_restore()` once) rather than its creator's, and a change inside a scope affects only that scope. The `date.timezone` ini value follows the scope too: `ini_set()`, `ini_restore()` and `ini_get()` of it act on the current scope only, and a new scope starts with the value the request started with, whatever the root has set since. Nothing another scope does changes a scope's timezone or locale.
 
 **Polyfill limitation.** Userland cannot intercept `date_default_timezone_set()` or `Locale::setDefault()` (the extension does, at engine level). The polyfill reconciles at switch points instead: when a scope is left, the live timezone and locale are read into that scope's record; when a scope is entered (`run()` entry/exit, or `activate()` when it really swaps) its values are applied, but only if they differ from the live ones. A change made and read within one scope with no switch in between is naturally correct, and other scopes see their own values after the next switch. Code that changes the timezone from a fiber switch the loop does not report through `activate()` can leak the value to a sibling until the next switch. `Locale::getDefault()` is ignored unless ext/intl is loaded before the first `Scope` is created.
+
+Because the polyfill applies a scope's timezone with `date_default_timezone_set()`, which wins over the ini, `ini_set('date.timezone')` inside a scope changes that scope's `ini_get()` but not its `date_default_timezone_get()` once a switch has applied a timezone in the request. The extension has no such limit.
 
 Cost: one `date_default_timezone_get()` (plus `Locale::getDefault()` with intl) and a string comparison per real switch, roughly 0.1-0.3 µs.
 
@@ -100,6 +102,10 @@ ext-scope has one method outside the RFC, `Scope::__run_without()`, for event lo
 - Whether it is in use is exposed through the `fiber_interop\scope\IS_POLYFILL` constant, never on the class.
 
 A project that declares its own global `Scope` class cannot install this package.
+
+## Unreleased
+
+`ini_set('date.timezone')` inside a scope no longer reaches other scopes or the root, and a new scope starts with the `date.timezone` the request started with instead of the root's current value, as in the extension (ext-scope 5f0e93e).
 
 ## Release 0.6.1
 

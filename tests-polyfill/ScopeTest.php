@@ -707,6 +707,31 @@ final class ScopeTest extends TestCase
         self::assertSame(2, $v);
     }
 
+    public function testDateTimezoneIniInOneScopeDoesNotReachAnother(): void
+    {
+        $origIni = (string) ini_get('date.timezone');
+        $orig = date_default_timezone_get();
+        try {
+            $a = new \Scope();
+            $b = new \Scope();
+            $start = $a->run(fn() => (string) ini_get('date.timezone'));
+            $a->run(fn() => ini_set('date.timezone', 'Europe/Oslo'));
+            self::assertSame('Europe/Oslo', $a->run(fn() => ini_get('date.timezone')));
+            self::assertSame($start, $b->run(fn() => (string) ini_get('date.timezone')));
+            self::assertSame($origIni, (string) ini_get('date.timezone'));
+            // the root's ini reaches neither an existing scope nor one created after it
+            ini_set('date.timezone', 'America/Chicago');
+            $c = new \Scope();
+            self::assertSame($start, $c->run(fn() => (string) ini_get('date.timezone')));
+            self::assertSame($start ?: 'UTC', $c->run(fn() => date_default_timezone_get()));
+            self::assertSame('Europe/Oslo', $a->run(fn() => ini_get('date.timezone')));
+            self::assertSame('America/Chicago', ini_get('date.timezone'));
+        } finally {
+            ini_set('date.timezone', $origIni);
+            date_default_timezone_set($orig);
+        }
+    }
+
     public function testTimezoneSharedAcrossFibersOfOneScope(): void
     {
         $orig = date_default_timezone_get();
