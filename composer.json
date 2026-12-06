@@ -1,6 +1,12 @@
 {
     "name": "fiber-interop/scope",
     "description": "Scope: the identity of the operation (request, job) that code belongs to. PHP extension, with a userland polyfill when it is not loaded.",
+    "homepage": "https://github.com/fiber-interop/scope",
+    "support": {
+        "issues": "https://github.com/fiber-interop/scope/issues",
+        "source": "https://github.com/fiber-interop/scope",
+        "docs": "https://github.com/fiber-interop/scope#readme"
+    },
     "type": "library",
     "license": "MIT",
     "keywords": [
